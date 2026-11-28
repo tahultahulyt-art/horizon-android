@@ -51,7 +51,7 @@ mod stub {
 #[cfg(target_os = "android")]
 mod imp {
     use super::*;
-    use ndk::media::MediaFormat;
+    use ndk::media::media_format::MediaFormat;
     use ndk::media::media_codec::{
         DequeuedInputBufferResult, DequeuedOutputBufferInfoResult, MediaCodec,
         MediaCodecDirection,
@@ -265,7 +265,7 @@ mod imp {
                             }
                             self.track = Some(track as usize);
                             let status = unsafe { ndk_sys::AMediaMuxer_start(self.muxer) };
-                            if status != 0 {
+                            if status != ndk_sys::media_status_t::AMEDIA_OK {
                                 return Err(io::Error::other("muxer start failed"));
                             }
                             self.muxer_started = true;
@@ -295,7 +295,7 @@ mod imp {
                                     &sample,
                                 )
                             };
-                            if status != 0 {
+                            if status != ndk_sys::media_status_t::AMEDIA_OK {
                                 return Err(io::Error::other("muxer write failed"));
                             }
                         }
@@ -336,7 +336,7 @@ mod imp {
             let _ = self.codec.stop();
             if self.muxer_started {
                 let status = unsafe { ndk_sys::AMediaMuxer_stop(self.muxer) };
-                if status != 0 {
+                if status != ndk_sys::media_status_t::AMEDIA_OK {
                     return Err(io::Error::other("muxer stop failed"));
                 }
             }
