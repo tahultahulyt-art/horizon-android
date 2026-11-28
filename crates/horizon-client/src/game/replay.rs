@@ -215,10 +215,10 @@ impl Game<'_> {
                 return;
             }
         };
-        let air = self.facts().air;
+        let air = self.res.facts().air;
         let sky_light = self.world.shape.sky_light;
         let plains = u32::from(world_biomes!(self).id("minecraft:plains"));
-        let light = LightTables::new(self.facts());
+        let light = LightTables::new(self.res.facts());
         let saved_world = std::mem::replace(&mut self.world, World::new(air, 0));
         self.tick_chunks.clear();
         self.sync_tick_chunks();
@@ -431,7 +431,7 @@ impl Game<'_> {
                 CLASS_MOB => {
                     // The local player is never a mob; other players do not
                     // exist in a single player recording.
-                    let Some(kind) = self.mob_types().get(pose.name.as_str()).cloned()
+                    let Some(kind) = self.res.mob_types().get(pose.name.as_str()).cloned()
                     else {
                         continue;
                     };
