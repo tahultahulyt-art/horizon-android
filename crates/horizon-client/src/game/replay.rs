@@ -76,6 +76,15 @@ pub(super) struct ReplaySession {
     saved_selected: usize,
 }
 
+/// One button of the on-screen replay control bar.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReplayBarBtn {
+    PausePlay,
+    Speed,
+    Stop,
+    CancelExport,
+}
+
 /// Stage C: a fixed-timestep MP4 render of the running replay. The wall
 /// clock is ignored; export frame `n` lands on recorded tick `n * 20 / fps`
 /// exactly, so the video is smooth no matter how slow the phone renders.
@@ -212,7 +221,7 @@ impl Game<'_> {
         }
     }
 
-    fn replay_start_named(&mut self, name: &str) {
+    pub(super) fn replay_start_named(&mut self, name: &str) {
         let dir = match std::env::current_dir() {
             Ok(dir) => dir.join("recordings"),
             Err(error) => {
@@ -673,9 +682,93 @@ impl Game<'_> {
         ))
     }
 
+    /// Stage D: the on-screen replay control bar, as (x, y, width,
+    /// label, action) rows under the status line. Small buttons that stay
+    /// clear of the touch controls at the screen's bottom.
+    pub(super) fn replay_bar_buttons(&self) -> Vec<(f32, f32, f32, String, ReplayBarBtn)> {
+        let Some(session) = &self.replay else {
+            return Vec::new();
+        };
+        if session.export.is_some() {
+            return vec![(4.0, 26.0, 56.0, "Cancel".to_string(), ReplayBarBtn::CancelExport)];
+        }
+        let pause = if session.paused { "Play" } else { "Pause" };
+        let speed = if session.speed == session.speed.floor() {
+            format!("{}x", session.speed as u32)
+        } else {
+            format!("{}x", session.speed)
+        };
+        vec![
+            (4.0, 26.0, 44.0, pause.to_string(), ReplayBarBtn::PausePlay),
+            (52.0, 26.0, 36.0, speed, ReplayBarBtn::Speed),
+            (92.0, 26.0, 38.0, "Stop".to_string(), ReplayBarBtn::Stop),
+        ]
+    }
+
+    /// Draws the bar into the HUD (called with the status line).
+    pub(super) fn draw_replay_bar(
+        &self,
+        batch: &mut horizon_client::hud::HudBatch,
+        atlas: &horizon_client::hud::HudAtlas,
+    ) {
+        for (x, y, w, label, _) in self.replay_bar_buttons() {
+            let hover = horizon_client::ui::hovered(self.cursor, x, y, w, 20.0);
+            horizon_client::ui::button(
+                batch,
+                atlas,
+                x,
+                y,
+                w,
+                20.0,
+                &horizon_client::text::Text::literal(label),
+                true,
+                hover,
+            );
+        }
+    }
+
+    /// A tap on the in-game screen at HUD coordinates: true when the bar
+    /// consumed it (gameplay input must not see it).
+    pub(super) fn replay_bar_tap(&mut self, x: f32, y: f32) -> bool {
+        let hit = self
+            .replay_bar_buttons()
+            .into_iter()
+            .find(|(bx, by, bw, _, _)| {
+                horizon_client::ui::hovered((x, y), *bx, *by, *bw, 20.0)
+            })
+            .map(|(_, _, _, _, btn)| btn);
+        let Some(btn) = hit else {
+            return false;
+        };
+        self.audio.play_button_click();
+        match btn {
+            ReplayBarBtn::PausePlay => {
+                if let Some(s) = &mut self.replay {
+                    s.paused = !s.paused;
+                }
+            }
+            // 1x -> 2x -> 4x -> 0.5x -> 1x, like the speed command.
+            ReplayBarBtn::Speed => {
+                if let Some(s) = &mut self.replay {
+                    s.speed = if s.speed == 1.0 {
+                        2.0
+                    } else if s.speed == 2.0 {
+                        4.0
+                    } else if s.speed == 4.0 {
+                        0.5
+                    } else {
+                        1.0
+                    };
+                }
+            }
+            ReplayBarBtn::Stop | ReplayBarBtn::CancelExport => self.replay_stop(),
+        }
+        true
+    }
+
     /// `/replay export <name> [60|120]`: replays the recording from the
     /// start and renders every frame into an MP4 next to the recording.
-    fn replay_export_start(&mut self, name: &str, fps: u32) {
+    pub(super) fn replay_export_start(&mut self, name: &str, fps: u32) {
         if self.replay.is_some() {
             self.replay_chat("A replay is already running. /replay stop ends it.");
             return;

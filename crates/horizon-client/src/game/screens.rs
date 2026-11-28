@@ -25,6 +25,7 @@ impl Screen {
             | Self::WorldOptions
             | Self::Friends
             | Self::ServerLinks
+            | Self::Replays
             | Self::ConfirmLink
             | Self::DialogWarning
             | Self::Mod
@@ -77,8 +78,10 @@ fn pause_buttons(
         (x0 + 4.0, y0 + 74.0, 98.0, "gui.advancements", 4, true),
         (x0 + 110.0, y0 + 74.0, 98.0, "gui.stats", 3, true),
         // The recorder's toggle; its label follows the recording state, so
-        // the caller draws it (id 15).
-        (x0 + 4.0, y0 + 98.0, 204.0, "", 15, true),
+        // the caller draws it (id 15). The replay mod's screen next to it
+        // (id 16, the caller draws the Replays label).
+        (x0 + 4.0, y0 + 98.0, 98.0, "", 15, true),
+        (x0 + 110.0, y0 + 98.0, 98.0, "", 16, true),
     ];
     if additions {
         // addCustomDialogButtons: one full-width button, labelled with the
@@ -256,6 +259,7 @@ impl Game<'_> {
                 } else {
                     "Record"
                 }),
+                (16, _) => Text::literal("Replays"),
                 _ => Text::translate(key, &[]),
             };
             ui::button(batch, atlas, x, y, bw, 20.0, &label, active, hover);
@@ -369,6 +373,13 @@ impl Game<'_> {
             15 => {
                 self.pause_focus = None;
                 self.recorder_toggle();
+            }
+            // The replay mod's screen: recordings list with Play/Export.
+            16 => {
+                self.pause_focus = None;
+                self.replays_ui.scroll = 0.0;
+                self.replays_ui.export_pick = None;
+                self.screen = Screen::Replays;
             }
             _ => {}
         }

@@ -270,6 +270,7 @@ mod remote_vehicles;
 mod render_control;
 mod render_tick;
 mod replay;
+mod replays_screen;
 mod respawn_anchor;
 mod saves_control;
 mod saving;
@@ -774,6 +775,7 @@ enum Screen {
     Playing,
     GameModeSwitcher,
     Paused,
+    Replays,
     Options,
     Chat,
     Creative,
@@ -827,6 +829,7 @@ impl Screen {
             Screen::CommandBlock => "command_block",
             Screen::BlockEditor => "block_editor",
             Screen::ServerLinks => "server_links",
+            Screen::Replays => "replays",
             Screen::ConfirmLink => "confirm_link",
             Screen::DialogWarning => "dialog_warning",
             Screen::Win => "win",
@@ -2889,6 +2892,8 @@ struct Game<'a> {
     adv_ui: advancements_screen::AdvUi,
     /// The Server Links screens' state (game/server_links.rs).
     links_ui: server_links::LinksUi,
+    /// The Replays screen's state (game/replays_screen.rs).
+    replays_ui: replays_screen::ReplaysUi,
     camera_type: perspective::CameraType,
     fangs: fangs::FangState,
     /// The local player as a model (third person, the inventory).
@@ -7844,6 +7849,7 @@ impl Game<'_> {
                     | Screen::WorldOptions
                     | Screen::Friends
                     | Screen::ServerLinks
+                    | Screen::Replays
                     | Screen::ConfirmLink
                     | Screen::DialogWarning
                     | Screen::CommandBlock
@@ -8602,6 +8608,11 @@ impl Game<'_> {
         if show_hud && let Some(status) = self.replay_status() {
             batch.text(atlas, &status, 4.0, 14.0, horizon_client::hud::rgba(90, 180, 255, 255), true);
         }
+        // The replay mod's button bar (pause/play, speed, stop) sits under
+        // the status line; taps on it never reach gameplay.
+        if show_hud && self.replay.is_some() {
+            self.draw_replay_bar(&mut batch, atlas);
+        }
         self.draw_chat(&mut batch);
         self.draw_tab_list(&mut batch);
         // Screen.extractBlurredBackground blurs the world and HUD, while the
@@ -8639,6 +8650,7 @@ impl Game<'_> {
             Screen::WorldOptions => self.draw_world_options(&mut batch),
             Screen::Friends => self.draw_friends_screen(&mut batch),
             Screen::ServerLinks => self.draw_server_links(&mut batch),
+            Screen::Replays => self.draw_replays_screen(&mut batch),
             Screen::ConfirmLink => self.draw_confirm_link(&mut batch),
             Screen::DialogWarning => self.draw_dialog_warning(&mut batch),
             Screen::CommandBlock => self.draw_command_block(&mut batch),
@@ -15932,7 +15944,7 @@ impl Game<'_> {
                     }
                 }
                 Screen::Stats | Screen::Friends => self.screen = Screen::Paused,
-                Screen::ServerLinks => self.screen = Screen::Paused,
+                Screen::ServerLinks | Screen::Replays => self.screen = Screen::Paused,
                 // ConfirmScreen.keyPressed: Escape answers no; both return to
                 // the Server Links screen they came from.
                 Screen::ConfirmLink => self.screen = self.confirm_link_back(),
@@ -17042,6 +17054,12 @@ impl Game<'_> {
                         self.pad.touch.ignore(touch.id);
                         return;
                     }
+                    // The replay mod's button bar owns its taps: consume the
+                    // touch so it never reaches the joystick or the attack.
+                    if self.replay_bar_tap(point[0], point[1]) {
+                        self.pad.touch.ignore(touch.id);
+                        return;
+                    }
                 }
                 if touch.phase == TouchPhase::Started {
                     self.pad.touch.projectile_crosshair = self.touch_projectile_crosshair();
@@ -17621,6 +17639,9 @@ impl Game<'_> {
                             let _ = b;
                             self.options_drag()?;
                         }
+                        if self.screen == Screen::Replays {
+                            self.replays_drag();
+                        }
                     }
                 }
                 WindowEvent::MouseWheel { delta, .. } => {
@@ -17741,6 +17762,9 @@ impl Game<'_> {
                     }
                     if self.screen == Screen::ServerLinks && d != 0.0 {
                         self.server_links_scroll(d);
+                    }
+                    if self.screen == Screen::Replays && d != 0.0 {
+                        self.replays_scroll(d);
                     }
                     if self.screen == Screen::DebugOptions && d != 0.0 {
                         self.debug_options_scroll(d);
@@ -17875,6 +17899,13 @@ impl Game<'_> {
                     }
                     match self.screen {
                         Screen::Playing => {
+                            // The replay mod's button bar owns its clicks.
+                            if pressed
+                                && button == MouseButton::Left
+                                && self.replay_bar_tap(self.cursor.0, self.cursor.1)
+                            {
+                                return Ok(());
+                            }
                             if pressed && !self.captured {
                                 self.capture(true);
                                 #[cfg(not(target_os = "android"))]
@@ -17951,6 +17982,14 @@ impl Game<'_> {
                         }
                         Screen::ServerLinks if pressed && button == MouseButton::Left => {
                             self.server_links_click()?
+                        }
+                        // The Replays screen's press/release pair (a tap on a
+                        // row fires on release, a drag scrolls instead).
+                        Screen::Replays if pressed && button == MouseButton::Left => {
+                            self.replays_press()
+                        }
+                        Screen::Replays if button == MouseButton::Left => {
+                            self.replays_release()
                         }
                         Screen::DebugOptions if pressed && button == MouseButton::Left => {
                             self.debug_options_click()
@@ -19186,6 +19225,7 @@ impl<'a> Game<'a> {
             stats_ui: Default::default(),
             adv_ui: Default::default(),
             links_ui: Default::default(),
+            replays_ui: Default::default(),
             camera_type: Default::default(),
             fangs: Default::default(),
             player_model: None,
@@ -21889,6 +21929,7 @@ mod tests {
             Screen::CommandBlock,
             Screen::BlockEditor,
             Screen::ServerLinks,
+            Screen::Replays,
             Screen::ConfirmLink,
             Screen::DialogWarning,
             Screen::Win,
