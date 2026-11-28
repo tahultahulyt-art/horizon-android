@@ -269,6 +269,7 @@ mod remote_stations;
 mod remote_vehicles;
 mod render_control;
 mod render_tick;
+mod replay;
 mod respawn_anchor;
 mod saves_control;
 mod saving;
@@ -2710,6 +2711,7 @@ struct Game<'a> {
     remote: Option<remote::Remote>,
     /// Replay recorder (horizon_client::recorder): Some while it runs.
     recorder: Option<horizon_client::recorder::Recorder>,
+    replay: Option<replay::ReplaySession>,
     /// This world is open to the network (game/lan.rs).
     lan: Option<lan::LanHost>,
     /// Single player's server thread, which `remote` is connected to.
@@ -6841,6 +6843,10 @@ impl Game<'_> {
         self.with_level(|b, level, ticks| b.notify_written(level, ticks, position, flags));
     }
     fn tick(&mut self) -> Result<()> {
+        if self.replay.is_some() {
+            self.replay_tick();
+            return Ok(());
+        }
         if self.agent.hold_server {
             return Ok(());
         }
@@ -7323,6 +7329,10 @@ impl Game<'_> {
         true
     }
     fn recorder_start(&mut self) {
+        if self.replay.is_some() {
+            self.recorder_chat("Stop the replay first (/replay stop).");
+            return;
+        }
         if self.remote.is_some() {
             self.recorder_chat("Recording works in single player worlds for now.");
             return;
@@ -7456,13 +7466,21 @@ impl Game<'_> {
                     .sections
                     .iter()
                     .map(|s| {
-                        if let Some(uniform) = s.blocks.uniform() {
+                        let blocks = if let Some(uniform) = s.blocks.uniform() {
                             Ok(uniform)
                         } else {
                             let mut full = Box::new([0u32; 4096]);
                             s.unpack(&mut full);
                             Err(full)
-                        }
+                        };
+                        let biomes = if let Some(uniform) = s.biomes.uniform() {
+                            Ok(uniform)
+                        } else {
+                            let mut full = Box::new([0u32; 64]);
+                            s.biomes.unpack(&mut full[..]);
+                            Err(full)
+                        };
+                        horizon_client::recorder::SectionSnap { blocks, biomes }
                     })
                     .collect();
                 new_chunks.push(horizon_client::recorder::ChunkSnap {
@@ -8580,6 +8598,9 @@ impl Game<'_> {
             let secs = recorder.ticks() / 20;
             let text = format!("\u{25cf} REC {:02}:{:02}", secs / 60, secs % 60);
             batch.text(atlas, &text, 4.0, 4.0, horizon_client::hud::rgba(255, 60, 60, 255), true);
+        }
+        if show_hud && let Some(status) = self.replay_status() {
+            batch.text(atlas, &status, 4.0, 14.0, horizon_client::hud::rgba(90, 180, 255, 255), true);
         }
         self.draw_chat(&mut batch);
         self.draw_tab_list(&mut batch);
@@ -12334,6 +12355,7 @@ impl Game<'_> {
         Ok(())
     }
     fn close_world(&mut self) -> Result<()> {
+        self.replay_stop();
         self.recorder_stop(None);
         self.clear_waypoints();
         self.post_effects.clear();
@@ -15085,7 +15107,11 @@ impl Game<'_> {
         // Camera.getCameraEntityPartialTicks: the view, the hand and the
         // player's own model stay smooth while the level is frozen.
         let camera_alpha = self.clock.camera_fraction();
-        let view = self.camera_view(camera_alpha as f32);
+        let view = if self.replay.is_some() {
+            self.replay_camera()
+        } else {
+            self.camera_view(camera_alpha as f32)
+        };
         let eye = view.map(|_| {
             (
                 glam::DVec3::from_array(self.view.eye),
@@ -19059,6 +19085,7 @@ impl<'a> Game<'a> {
             persist: Default::default(),
             remote: None,
             recorder: None,
+            replay: None,
             lan: None,
             integrated: None,
             level_shapes: Default::default(),

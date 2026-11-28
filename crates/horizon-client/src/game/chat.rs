@@ -895,6 +895,11 @@ impl Game<'_> {
                 return;
             }
             if let Some(command) = message.strip_prefix('/')
+                && self.replay_command(command)
+            {
+                return;
+            }
+            if let Some(command) = message.strip_prefix('/')
                 && self.client_mod_command(command)
             {
                 return;
@@ -903,8 +908,8 @@ impl Game<'_> {
             return;
         }
         if let Some(command) = message.strip_prefix('/') {
-            // The recorder's, then a client mod's, then a server mod's.
-            if self.recorder_command(command) {
+            // The recorder's and replay's, then a client mod's, then a server mod's.
+            if self.recorder_command(command) || self.replay_command(command) {
                 return;
             }
             if !self.client_mod_command(command) && !self.local_server_mod_command(command) {

@@ -14,7 +14,9 @@
 //!             u32 aux (item count / orb value / 0), u16 name len, name utf8
 //!   3 DESPAWN u32 entity id
 //!   4 CHUNK   i32 cx, i32 cz, i32 min_y, u8 section count, then per section:
-//!             u8 uniform flag; uniform => u32 value, else 4096 x u32
+//!             blocks - u8 uniform flag; uniform => u32 value, else 4096 x u32;
+//!             biomes - u8 uniform flag; uniform => u32 value, else 64 x u32
+//!             (v1 files carry no biome data: readers default it)
 //!   5 END     u64 total ticks recorded
 //!
 //! Entities per TICK: u32 id, 3xf32 pos, f32 yaw, f32 head yaw, f32 head
@@ -30,7 +32,7 @@ use flate2::{Compression, write::DeflateEncoder};
 
 use crate::fast_hash::{FxHashMap, FxHashSet};
 
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 pub const TICK_RATE: u32 = 20;
 
 const TAG_TICK: u8 = 1;
@@ -58,13 +60,19 @@ pub struct EntityPose {
     pub health: f32,
 }
 
-/// A chunk's full block data for the recording's terrain baseline.
+/// One chunk section's block states and biome cells.
+pub struct SectionSnap {
+    pub blocks: Result<u32, Box<[u32; 4096]>>,
+    pub biomes: Result<u32, Box<[u32; 64]>>,
+}
+
+/// A chunk's full block and biome data for the recording's terrain baseline.
 pub struct ChunkSnap {
     pub cx: i32,
     pub cz: i32,
     pub min_y: i32,
-    /// One entry per resident section: either uniform or the full 4096 states.
-    pub sections: Vec<Result<u32, Box<[u32; 4096]>>>,
+    /// One entry per resident section: either uniform or the full table.
+    pub sections: Vec<SectionSnap>,
 }
 
 pub struct TickFrame {
@@ -133,7 +141,19 @@ impl Recorder {
             w32(&mut self.out, snap.min_y as u32)?;
             self.out.write_all(&[snap.sections.len() as u8])?;
             for section in &snap.sections {
-                match section {
+                match &section.blocks {
+                    Ok(uniform) => {
+                        self.out.write_all(&[1])?;
+                        w32(&mut self.out, *uniform)?;
+                    }
+                    Err(full) => {
+                        self.out.write_all(&[0])?;
+                        for v in full.iter() {
+                            w32(&mut self.out, *v)?;
+                        }
+                    }
+                }
+                match &section.biomes {
                     Ok(uniform) => {
                         self.out.write_all(&[1])?;
                         w32(&mut self.out, *uniform)?;
