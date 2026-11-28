@@ -951,6 +951,9 @@ pub struct Renderer {
     started: Instant,
     /// The next frame to write to a PNG path (control socket, F2, world icon).
     pub screenshot: Option<ScreenshotRequest>,
+    /// Stage C export: the next frame's pixels, straight after the world and
+    /// the hand and before the HUD, sent as packed RGBA. One shot per frame.
+    pub raw_frame: Option<std::sync::mpsc::Sender<Vec<u8>>>,
     /// Outcome of the last screenshot: frame size, or the error.
     pub screenshot_result: Option<std::result::Result<[u32; 2], String>>,
     /// Screenshot Quality (Horizon setting): a `scaled` screenshot's frame is this many
@@ -3914,6 +3917,7 @@ impl Renderer {
             uploaded_bytes: 0,
             started: Instant::now(),
             screenshot: None,
+            raw_frame: None,
             screenshot_result: None,
             screenshot_quality: 1,
             screenshot_halvings: 0,
@@ -8681,6 +8685,15 @@ impl Renderer {
             .screenshot
             .take_if(|request| request.size.is_some())
             .and_then(|request| self.take_readback(request, &mut encoder, &target_texture));
+        // The export's frame leaves at the same point: world and hand, no HUD.
+        let raw = if self.config.format.block_copy_size(None) == Some(4) {
+            self.raw_frame.take().map(|sender| {
+                let size = [self.config.width, self.config.height];
+                (sender, copy_frame(&self.device, &mut encoder, &target_texture, size))
+            })
+        } else {
+            None
+        };
         // GameRenderer.render: applyPostEffects, after the level and before the GUI.
         if !frame.title
             && !frame.post_effects.effects.is_empty()
@@ -8884,6 +8897,20 @@ impl Renderer {
             timer.submitted(&self.queue);
         }
         let failed = checks.and_then(GpuChecks::pop);
+        if let Some((sender, buffer)) = raw {
+            let bgra = matches!(
+                self.config.format.remove_srgb_suffix(),
+                wgpu::TextureFormat::Bgra8Unorm
+            );
+            if let Ok(pixels) = self.read_frame(&buffer) {
+                let mut out = Vec::with_capacity(pixels.len() * 4);
+                for px in pixels {
+                    let (r, b) = if bgra { (px[2], px[0]) } else { (px[0], px[2]) };
+                    out.extend_from_slice(&[r, px[1], b, 255]);
+                }
+                let _ = sender.send(out);
+            }
+        }
         if let Some((request, buffer)) = readback {
             // Out of memory on the way: the PNG would be black; taken again at half the size.
             if let Some(e) = failed {

@@ -15103,10 +15103,12 @@ impl Game<'_> {
                     .as_ref()
                     .is_some_and(|renderer| renderer.has_cached_menu_blur(r))
             });
-        let alpha = self.clock.fraction();
+        self.replay_export_prepare();
+        let export_alpha = self.replay_export_alpha();
+        let alpha = export_alpha.unwrap_or_else(|| self.clock.fraction());
         // Camera.getCameraEntityPartialTicks: the view, the hand and the
         // player's own model stay smooth while the level is frozen.
-        let camera_alpha = self.clock.camera_fraction();
+        let camera_alpha = export_alpha.unwrap_or_else(|| self.clock.camera_fraction());
         let view = if self.replay.is_some() {
             self.replay_camera()
         } else {
@@ -15323,7 +15325,12 @@ impl Game<'_> {
         } else {
             Vec::new()
         };
-        let mut hud = horizon_client::spans::time("hud", || self.hud(size));
+        let mut hud = if export_alpha.is_some() {
+            // Nothing of the HUD burns into a video export.
+            HudBatch::new(size)
+        } else {
+            horizon_client::spans::time("hud", || self.hud(size))
+        };
         #[cfg(target_os = "android")]
         {
             self.pad.touch.auxiliary_only =
@@ -15722,6 +15729,9 @@ impl Game<'_> {
             }
             None => Err("renderer".into()),
         };
+        if result.is_ok() {
+            self.replay_export_capture();
+        }
         // Restore storage even when rendering fails (for example, a lost surface).
         self.entity_vertices = entities;
         *self.entity_spans.get_mut() = entity_spans;

@@ -82,6 +82,9 @@ arboard = { version = "3.6.1", default-features = false, features = ["wayland-da
 
 [target.'cfg(target_os = "android")'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "fs"] }
+# Stage C export: H.264 encode + MP4 mux through the platform codecs.
+ndk = { version = "0.9", features = ["media"] }
+ndk-sys = { version = "0.6", features = ["media"] }
 
 [target.'cfg(windows)'.dependencies]
 # Use the registered URI handler without routing links through Explorer/cmd.

@@ -14,6 +14,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Instant};
 use horizon_client::{
     chunk::{BIOME_STRATEGY, Chunk, ColumnLayout, Section, block_strategy},
     entities::{ExperienceOrb, ItemEntity},
+    export::VideoEncoder,
     items::ItemStack,
     light::{self, LightTables},
     mobs::Mob,
@@ -47,6 +48,8 @@ struct CamPose {
 
 pub(super) struct ReplaySession {
     reader: hrec::Reader,
+    /// Stage C export state while this replay renders to an MP4.
+    export: Option<ExportState>,
     /// v1 recordings carry no biome data; sections default to plains.
     version1: bool,
     plains: u32,
@@ -71,6 +74,20 @@ pub(super) struct ReplaySession {
     saved_yaw: f32,
     saved_pitch: f32,
     saved_selected: usize,
+}
+
+/// Stage C: a fixed-timestep MP4 render of the running replay. The wall
+/// clock is ignored; export frame `n` lands on recorded tick `n * 20 / fps`
+/// exactly, so the video is smooth no matter how slow the phone renders.
+struct ExportState {
+    encoder: VideoEncoder,
+    fps: u32,
+    frame: u64,
+    /// Exact interpolation factor for the frame being rendered.
+    alpha: f64,
+    sender: std::sync::mpsc::Sender<Vec<u8>>,
+    receiver: std::sync::mpsc::Receiver<Vec<u8>>,
+    out: PathBuf,
 }
 
 fn lerp_degrees(a: f32, b: f32, t: f64) -> f32 {
@@ -101,6 +118,18 @@ impl Game<'_> {
                 Some(name) => self.replay_start_named(name),
                 None => self.replay_chat("Usage: /replay play <name> (/replay lists recordings)."),
             },
+            Some("export") => {
+                let name = words.next();
+                let fps = match words.next() {
+                    None | Some("60") => Some(60),
+                    Some("120") => Some(120),
+                    _ => None,
+                };
+                match (name, fps) {
+                    (Some(name), Some(fps)) => self.replay_export_start(name, fps),
+                    _ => self.replay_chat("Usage: /replay export <name> [60|120]."),
+                }
+            }
             Some("stop") => {
                 if self.replay.is_some() {
                     self.replay_stop();
@@ -109,26 +138,37 @@ impl Game<'_> {
                 }
             }
             Some("pause") => {
-                if let Some(s) = &mut self.replay {
-                    s.paused = true;
-                }
-                if self.replay.is_some() {
-                    self.replay_chat("Replay paused. /replay resume continues.");
+                if self.replay.as_ref().is_some_and(|s| s.export.is_some()) {
+                    self.replay_chat("The export renders by itself. /replay stop cancels it.");
                 } else {
-                    self.replay_chat("No replay is running.");
+                    if let Some(s) = &mut self.replay {
+                        s.paused = true;
+                    }
+                    if self.replay.is_some() {
+                        self.replay_chat("Replay paused. /replay resume continues.");
+                    } else {
+                        self.replay_chat("No replay is running.");
+                    }
                 }
             }
             Some("resume") => {
-                if let Some(s) = &mut self.replay {
-                    s.paused = false;
-                }
-                if self.replay.is_some() {
-                    self.replay_chat("Replay resumed.");
+                if self.replay.as_ref().is_some_and(|s| s.export.is_some()) {
+                    self.replay_chat("The export renders by itself. /replay stop cancels it.");
                 } else {
-                    self.replay_chat("No replay is running.");
+                    if let Some(s) = &mut self.replay {
+                        s.paused = false;
+                    }
+                    if self.replay.is_some() {
+                        self.replay_chat("Replay resumed.");
+                    } else {
+                        self.replay_chat("No replay is running.");
+                    }
                 }
             }
             Some("speed") => match words.next().and_then(|w| w.parse::<f64>().ok()) {
+                Some(_) if self.replay.as_ref().is_some_and(|s| s.export.is_some()) => {
+                    self.replay_chat("The export renders by itself. /replay stop cancels it.");
+                }
                 Some(v) if (0.1..=8.0).contains(&v) => {
                     if let Some(s) = &mut self.replay {
                         s.speed = v;
@@ -229,6 +269,7 @@ impl Game<'_> {
         }
         self.replay = Some(ReplaySession {
             reader,
+            export: None,
             version1: header.version < 2,
             plains,
             tick: 0,
@@ -268,9 +309,14 @@ impl Game<'_> {
     }
 
     pub(super) fn replay_stop(&mut self) {
-        let Some(session) = self.replay.take() else {
+        let Some(mut session) = self.replay.take() else {
             return;
         };
+        if let Some(mut export) = session.export.take() {
+            if export.encoder.abort().is_ok() {
+                self.replay_chat("Export cancelled; the partial video was removed.");
+            }
+        }
         self.world = session.saved_world;
         self.mobs = session.saved_mobs;
         self.dropped = session.saved_dropped;
@@ -295,7 +341,7 @@ impl Game<'_> {
             let Some(session) = &mut self.replay else {
                 return;
             };
-            if session.paused || session.finished {
+            if session.paused || session.finished || session.export.is_some() {
                 return;
             }
             // A slow read (big chunk batch) must never spiral.
@@ -323,11 +369,19 @@ impl Game<'_> {
             };
             match record {
                 Err(error) => {
+                    if self.replay.as_ref().is_some_and(|s| s.export.is_some()) {
+                        self.replay_abort_export(format!("read failed: {error}"));
+                        return false;
+                    }
                     self.replay_stop();
                     self.replay_chat(format!("Replay read failed: {error}"));
                     return false;
                 }
                 Ok(None) => {
+                    if self.replay.as_ref().is_some_and(|s| s.export.is_some()) {
+                        self.replay_export_finish();
+                        return false;
+                    }
                     if let Some(session) = &mut self.replay {
                         session.finished = true;
                     }
@@ -563,12 +617,17 @@ impl Game<'_> {
     /// ticks so any speed stays fluid.
     pub(super) fn replay_camera(&mut self) -> Option<(glam::DVec3, f32, f32)> {
         let session = self.replay.as_mut()?;
-        if !session.paused && !session.finished {
-            let dt = session.cam_last.elapsed().as_secs_f64();
-            session.cam_alpha += dt * 20.0 * session.speed;
-        }
-        session.cam_last = Instant::now();
-        let a = session.cam_alpha.clamp(0.0, 1.0);
+        let a = if let Some(export) = &session.export {
+            // Fixed timestep: the exact frame position, no wall clock.
+            export.alpha
+        } else {
+            if !session.paused && !session.finished {
+                let dt = session.cam_last.elapsed().as_secs_f64();
+                session.cam_alpha += dt * 20.0 * session.speed;
+            }
+            session.cam_last = Instant::now();
+            session.cam_alpha.clamp(0.0, 1.0)
+        };
         let (p, c) = (&session.cam_prev, &session.cam_cur);
         let eye = glam::DVec3::new(
             p.eye[0] + (c.eye[0] - p.eye[0]) * a,
@@ -586,6 +645,15 @@ impl Game<'_> {
     pub(super) fn replay_status(&self) -> Option<String> {
         let s = self.replay.as_ref()?;
         let secs = s.tick / 20;
+        if let Some(export) = &s.export {
+            return Some(format!(
+                "EXPORT {} frames ({:02}:{:02} at {}fps)",
+                export.frame,
+                secs / 60,
+                secs % 60,
+                export.fps
+            ));
+        }
         let state = if s.paused {
             "paused"
         } else if s.finished {
@@ -603,6 +671,211 @@ impl Game<'_> {
             secs / 60,
             secs % 60
         ))
+    }
+
+    /// `/replay export <name> [60|120]`: replays the recording from the
+    /// start and renders every frame into an MP4 next to the recording.
+    fn replay_export_start(&mut self, name: &str, fps: u32) {
+        if self.replay.is_some() {
+            self.replay_chat("A replay is already running. /replay stop ends it.");
+            return;
+        }
+        if self.recorder.is_some() {
+            self.replay_chat("Stop recording first (/record stop).");
+            return;
+        }
+        let dir = match std::env::current_dir() {
+            Ok(dir) => dir.join("recordings"),
+            Err(error) => {
+                self.replay_chat(format!("Replay failed: {error}"));
+                return;
+            }
+        };
+        let base = name.strip_suffix(".hrec").unwrap_or(name);
+        let path = dir.join(format!("{base}.hrec"));
+        if !path.is_file() {
+            self.replay_chat(format!("No recording named {base}. /replay lists them."));
+            return;
+        }
+        let out = dir.join(format!("{base}-{fps}fps.mp4"));
+        self.replay_start(path, &format!("{base}.hrec"));
+        // replay_start refused (remote world, bad file, ...): no export.
+        if self.replay.is_none() {
+            return;
+        }
+        let size = self
+            .renderer
+            .as_ref()
+            .map(|r| (r.config.width, r.config.height));
+        let Some((width, height)) = size else {
+            self.replay_chat("Export needs the renderer.");
+            self.replay_stop();
+            return;
+        };
+        match VideoEncoder::new(&out, width, height, fps) {
+            Ok(encoder) => {
+                let (sender, receiver) = std::sync::mpsc::channel();
+                if let Some(session) = &mut self.replay {
+                    session.export = Some(ExportState {
+                        encoder,
+                        fps,
+                        frame: 0,
+                        alpha: 0.0,
+                        sender,
+                        receiver,
+                        out,
+                    });
+                }
+                self.replay_chat(format!(
+                    "Exporting at {fps} fps. The replay renders as fast as the phone can; /replay stop cancels."
+                ));
+            }
+            Err(error) => {
+                self.replay_chat(format!("Export failed to start: {error}"));
+                self.replay_stop();
+            }
+        }
+    }
+
+    /// True while a replay renders to video; the game loop uses it to hand
+    /// the export its exact frame alpha and an empty HUD.
+    pub(super) fn replay_export_alpha(&self) -> Option<f64> {
+        self.replay.as_ref()?.export.as_ref().map(|e| e.alpha)
+    }
+
+    /// Advances the recording to the exact tick of the export frame about
+    /// to render, then arms the renderer's raw-frame readback. Runs at the
+    /// head of `Game::render`; the recording's end finishes the export.
+    pub(super) fn replay_export_prepare(&mut self) {
+        let (target, need) = {
+            let Some(session) = &self.replay else {
+                return;
+            };
+            let Some(export) = &session.export else {
+                return;
+            };
+            let target = export.frame as f64 * 20.0 / f64::from(export.fps);
+            // The frame interpolates floor(target) -> floor(target)+1, so
+            // both recorded ticks must be consumed first.
+            (target, target.floor() as u64 + 2)
+        };
+        while self.replay.as_ref().is_some_and(|s| s.tick < need) {
+            if !self.replay_step() {
+                // The recording ended or broke: replay_step finished or
+                // aborted the export already.
+                return;
+            }
+        }
+        let alpha = target.fract();
+        let sender = {
+            let Some(session) = &mut self.replay else {
+                return;
+            };
+            session.cam_alpha = alpha;
+            let Some(export) = &mut session.export else {
+                return;
+            };
+            export.alpha = alpha;
+            export.sender.clone()
+        };
+        if let Some(renderer) = &mut self.renderer {
+            renderer.raw_frame = Some(sender);
+        }
+    }
+
+    /// Takes the frame the renderer just read back and encodes it. Runs
+    /// right after `renderer.render` while an export is active.
+    pub(super) fn replay_export_capture(&mut self) {
+        enum Outcome {
+            Encoded(u64, u32),
+            Failed(String),
+            Timeout,
+        }
+        let outcome = 'outcome: {
+            let Some(session) = &mut self.replay else {
+                return;
+            };
+            let Some(export) = &mut session.export else {
+                return;
+            };
+            let pixels = match export
+                .receiver
+                .recv_timeout(std::time::Duration::from_secs(2))
+            {
+                Ok(pixels) => pixels,
+                Err(_) => break 'outcome Outcome::Timeout,
+            };
+            let pts = export.frame * 1_000_000 / u64::from(export.fps);
+            match export.encoder.encode_frame(&pixels, pts) {
+                Ok(()) => {
+                    export.frame += 1;
+                    Outcome::Encoded(export.frame, export.fps)
+                }
+                Err(error) => Outcome::Failed(error.to_string()),
+            }
+        };
+        match outcome {
+            Outcome::Encoded(frame, fps)
+                if frame % (u64::from(fps) * 20) == 0 =>
+            {
+                self.replay_chat(format!("Export: {frame} frames encoded."));
+            }
+            Outcome::Encoded(..) => {}
+            Outcome::Failed(error) => {
+                self.replay_abort_export(format!("encode failed: {error}"));
+            }
+            Outcome::Timeout => {
+                self.replay_abort_export("the renderer never delivered a frame".to_string());
+            }
+        }
+    }
+
+    /// The recording ended mid-export: flush the video, keep it, and put
+    /// the world back.
+    fn replay_export_finish(&mut self) {
+        let (result, frame, out) = {
+            let Some(session) = &mut self.replay else {
+                return;
+            };
+            let Some(mut export) = session.export.take() else {
+                return;
+            };
+            let result = if export.frame == 0 {
+                export
+                    .encoder
+                    .abort()
+                    .and_then(|_| Err(std::io::Error::other("recording too short to export")))
+            } else {
+                export.encoder.finish()
+            };
+            (result, export.frame, export.out.clone())
+        };
+        match result {
+            Ok(()) => {
+                self.replay_chat(format!(
+                    "Export saved: {} ({frame} frames).",
+                    out.display()
+                ));
+            }
+            Err(error) => {
+                self.replay_chat(format!("Export failed: {error}"));
+            }
+        }
+        self.replay_stop();
+    }
+
+    /// Drops the partial video and exits the replay after an export broke.
+    fn replay_abort_export(&mut self, why: String) {
+        {
+            let Some(session) = &mut self.replay else {
+                return;
+            };
+            if let Some(mut export) = session.export.take() {
+                let _ = export.encoder.abort();
+            }
+        }
+        self.replay_stop();
+        self.replay_chat(format!("Export cancelled ({why}); the partial video was removed."));
     }
 
     fn replay_chat(&mut self, message: impl Into<String>) {
