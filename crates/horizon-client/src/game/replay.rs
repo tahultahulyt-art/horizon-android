@@ -24,7 +24,7 @@ use horizon_client::{
 use horizon_core::{geometry::Vec3, paletted::PalettedContainer};
 use horizon_world::registry::BlockStateId;
 
-use super::{Game, Screen, camera_rotation, perspective};
+use super::{Game, Screen, perspective};
 
 /// One recorded entity's identity plus its latest two poses (for the
 /// renderer's own previous/position interpolation).
@@ -88,7 +88,7 @@ fn vec3_of(pos: [f32; 3]) -> Vec3 {
     Vec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]))
 }
 
-impl Game {
+impl Game<'_> {
     /// Handles a `/replay`-family chat command; true when it was ours.
     pub(super) fn replay_command(&mut self, command: &str) -> bool {
         let mut words = command.split_whitespace();
@@ -189,7 +189,7 @@ impl Game {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        self.replay_start(path, &label);
+        self.replay_start(path.to_path_buf(), &label);
     }
 
     fn replay_start(&mut self, path: PathBuf, label: &str) {
@@ -400,7 +400,6 @@ impl Game {
         self.pitch = td.pitch;
         self.view.eye = td.eye;
         self.view.eye_rotation = [td.yaw, td.pitch];
-        self.view.rotation = camera_rotation(self.camera_type, td.yaw, td.pitch);
         self.rebuild_replay_entities();
     }
 
