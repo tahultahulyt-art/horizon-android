@@ -250,7 +250,7 @@ impl Game<'_> {
             self.replay_chat("Stop recording first (/record stop).");
             return;
         }
-        if self.remote.is_some() {
+        if self.remote.is_some() && self.integrated.is_none() {
             self.replay_chat("Replays work in single player worlds for now.");
             return;
         }
