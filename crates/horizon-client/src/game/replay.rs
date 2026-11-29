@@ -832,6 +832,13 @@ impl Game<'_> {
 
     /// True while a replay renders to video; the game loop uses it to hand
     /// the export its exact frame alpha and an empty HUD.
+    /// True while an export renders: the recorder's own chrome (status
+    /// line, button bar, REC marker) stays out of the HUD so the MP4 looks
+    /// like a screen recording of the gameplay itself.
+    pub(super) fn replay_exporting(&self) -> bool {
+        self.replay.as_ref().is_some_and(|s| s.export.is_some())
+    }
+
     pub(super) fn replay_export_alpha(&self) -> Option<f64> {
         self.replay.as_ref()?.export.as_ref().map(|e| e.alpha)
     }

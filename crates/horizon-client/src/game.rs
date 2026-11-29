@@ -8600,17 +8600,17 @@ impl Game<'_> {
             let tw = HudBatch::text_width(atlas, text);
             batch.text(atlas, text, (w - tw) / 2.0, h - 59.0, u32::MAX, true);
         }
-        if show_hud && let Some(recorder) = &self.recorder {
+        if show_hud && !self.replay_exporting() && let Some(recorder) = &self.recorder {
             let secs = recorder.ticks() / 20;
             let text = format!("\u{25cf} REC {:02}:{:02}", secs / 60, secs % 60);
             batch.text(atlas, &text, 4.0, 4.0, horizon_client::hud::rgba(255, 60, 60, 255), true);
         }
-        if show_hud && let Some(status) = self.replay_status() {
+        if show_hud && !self.replay_exporting() && let Some(status) = self.replay_status() {
             batch.text(atlas, &status, 4.0, 14.0, horizon_client::hud::rgba(90, 180, 255, 255), true);
         }
         // The replay mod's button bar (pause/play, speed, stop) sits under
         // the status line; taps on it never reach gameplay.
-        if show_hud && self.replay.is_some() {
+        if show_hud && !self.replay_exporting() && self.replay.is_some() {
             self.draw_replay_bar(&mut batch, atlas);
         }
         self.draw_chat(&mut batch);
@@ -15337,12 +15337,10 @@ impl Game<'_> {
         } else {
             Vec::new()
         };
-        let mut hud = if export_alpha.is_some() {
-            // Nothing of the HUD burns into a video export.
-            HudBatch::new(size)
-        } else {
-            horizon_client::spans::time("hud", || self.hud(size))
-        };
+        // An export burns the same HUD the player sees into the video, like
+        // a screen recording of the gameplay; only the recorder's own
+        // chrome stays out (gated in hud_layers).
+        let mut hud = horizon_client::spans::time("hud", || self.hud(size));
         #[cfg(target_os = "android")]
         {
             self.pad.touch.auxiliary_only =
