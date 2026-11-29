@@ -86,7 +86,7 @@ impl Game<'_> {
     /// Export was tapped.
     pub(super) fn draw_replays_screen(&mut self, batch: &mut HudBatch) {
         horizon_client::widgets::begin_screen(|| {
-            horizon_client::widgets::ScreenInfo::new("replays", Text::literal("Replays"))
+            horizon_client::widgets::ScreenInfo::new("replays", "Replays".to_string())
         });
         let atlas = &self.gui.atlas;
         let (w, h) = (batch.width, batch.height);
