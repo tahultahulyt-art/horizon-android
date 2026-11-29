@@ -6874,8 +6874,15 @@ impl Game<'_> {
             }
         }
         if self.remote.is_some() {
-            self.tick_remote()?;
-            return Ok(());
+            // The phone's single player also plays through a connection (its
+            // own integrated server), so the recorder hooks this tick too:
+            // the remote path fills the same client world, mobs and POV the
+            // recorder logs after the tick.
+            let result = self.tick_remote();
+            if result.is_ok() {
+                self.recorder_tick();
+            }
+            return result;
         }
         // LevelLoadingScreen.tick.
         self.loading_progress = match self.loading_reason() {
@@ -7343,6 +7350,7 @@ impl Game<'_> {
             return;
         }
         if self.player.is_none() {
+            self.recorder_chat("Wait for the world to finish loading.");
             return;
         }
         let dir = match std::env::current_dir() {
