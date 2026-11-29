@@ -39,7 +39,7 @@ impl CustomButton {
             || crate::keybinds::mouse_button(token).is_some()
             || matches!(
                 token,
-                "mouse.scroll.up" | "mouse.scroll.down" | "mouse.virtual.toggle" | "mouse.look"
+                "mouse.scroll.up" | "mouse.scroll.down" | "mouse.virtual.toggle" | "mouse.look" | "hotbar.spear"
             )
             || token
                 .strip_prefix("action:")
@@ -134,6 +134,7 @@ impl CustomButton {
             | "action:key.hotbar.9"
             | "action:key.swapOffhand"
             | "key.keyboard.f"
+            | "hotbar.spear"
             | "mouse.scroll.up"
             | "mouse.scroll.down" => 0,
             "key.keyboard.space"
@@ -188,6 +189,7 @@ pub fn friendly_token_name(token: &str) -> String {
         "key.mouse.middle" => "MMB (Pick)".into(),
         "key.mouse.4" => "Mouse 4".into(),
         "key.mouse.5" => "Mouse 5".into(),
+        "hotbar.spear" => "Spear Swap".into(),
         "mouse.scroll.up" => "Wheel Up".into(),
         "mouse.scroll.down" => "Wheel Down".into(),
         "mouse.virtual.toggle" => "Virtual Mouse".into(),

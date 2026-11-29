@@ -1135,6 +1135,7 @@ const MOUSE_AND_ACTION_ITEMS: &[(&str, &str)] = &[
     ("Middle Click (MMB)", "key.mouse.middle"),
     ("Mouse 4 (Back)", "key.mouse.4"),
     ("Mouse 5 (Forward)", "key.mouse.5"),
+    ("Spear Swap (hotbar)", "hotbar.spear"),
     ("Scroll Wheel Up", "mouse.scroll.up"),
     ("Scroll Wheel Down", "mouse.scroll.down"),
     ("Toggle Virtual Mouse", "mouse.virtual.toggle"),

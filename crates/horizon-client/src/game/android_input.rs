@@ -294,6 +294,12 @@ impl Game<'_> {
             }
             return;
         }
+        if name == "hotbar.spear" {
+            if down {
+                self.spear_swap();
+            }
+            return;
+        }
         if name == "mouse.scroll.up" || name == "mouse.scroll.down" {
             if down {
                 let delta = if name == "mouse.scroll.up" { 8.0 } else { 1.0 };

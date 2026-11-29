@@ -26,6 +26,38 @@ use horizon_core::{
 pub(super) const OWN: i32 = i32::MIN;
 
 impl Game<'_> {
+    /// The "Spear swap" key: selects the hotbar slot holding a spear (one
+    /// with Lunge first), so the selection highlight moves like any hotbar
+    /// press. Hotbar slots only, never the inventory. It does not attack or
+    /// use anything: the player's own attack click does that. As in vanilla
+    /// the attack strength resets on the next tick, so a click in the same
+    /// tick still uses the previous item's charge (attribute swapping).
+    pub(super) fn spear_swap(&mut self) {
+        if self.screen != super::Screen::Playing || self.spectator() {
+            return;
+        }
+        let mut best: Option<(usize, bool)> = None;
+        for slot in 0..9 {
+            let Some(Some(stack)) = self.inventory.get(slot) else {
+                continue;
+            };
+            if Kinetic::of(&stack.item).is_none() {
+                continue;
+            }
+            let lunge = stack
+                .enchantments()
+                .iter()
+                .any(|(id, _)| id.ends_with("lunge"));
+            match best {
+                None => best = Some((slot, lunge)),
+                Some((_, false)) if lunge => best = Some((slot, lunge)),
+                _ => {}
+            }
+        }
+        if let Some((slot, _)) = best {
+            self.selected = slot;
+        }
+    }
     /// `Item.use` of a kinetic weapon: `startUsingItem` with a new
     /// `recentKineticEnemies`, and `KineticWeapon.makeSound` at the user.
     pub(super) fn use_spear(&mut self, stack: &ItemStack) -> bool {
