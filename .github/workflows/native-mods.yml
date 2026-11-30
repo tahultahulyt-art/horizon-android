@@ -185,6 +185,9 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --target aarch64-linux-android
           rustup default stable
+          # The game builds with source/rust-toolchain.toml's pinned channel (1.95.0),
+          # not the default, so that toolchain needs the Android target too.
+          (cd source && rustup target add aarch64-linux-android)
           cargo install cargo-ndk --version 3.5.4 --locked
       # As android.yml's release build: the fast profile needs more than the runner's 16 GB.
       - name: Make room for the release build
