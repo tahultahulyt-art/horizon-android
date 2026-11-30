@@ -25,7 +25,7 @@ on:
         description: Mod ids from native-mods/, separated by spaces or commas (none, the sets of native-mods/prebuilt.txt)
         required: false
       ref:
-        description: Branch, tag or commit to build (default: v<version>; forks set their own branch here)
+        description: 'Branch, tag or commit to build (default: v<version>; forks set their own branch here)'
         required: false
 permissions:
   contents: read
