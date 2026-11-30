@@ -9,7 +9,12 @@
 //! (`horizon-preview-...`): only an APK named `horizon-<version>-...` is an update.
 
 /// The repositories, as GitHub's API names them, the organisation's first.
-pub const REPOSITORIES: [&str; 2] = ["horizon-rust/horizon-android", "horizon-rust/horizon"];
+/// AimFix: this fork first, so its own native mod builds (Premium Armor HUD) show in the game.
+pub const REPOSITORIES: [&str; 3] = [
+    "tahultahulyt-art/horizon-android",
+    "horizon-rust/horizon-android",
+    "horizon-rust/horizon",
+];
 
 /// A repository's latest release, as GitHub's API serves it.
 pub fn latest_url(repository: &str) -> String {

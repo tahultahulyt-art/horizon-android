@@ -19,10 +19,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Horizon version (0.1.4); its tag v0.1.4 is built
+        description: The in-game version this build is for (0.1.4 or 1.0.1-dev.x.y); with no ref, its tag v0.1.4 is built
         required: true
       mods:
         description: Mod ids from native-mods/, separated by spaces or commas (none, the sets of native-mods/prebuilt.txt)
+        required: false
+      ref:
+        description: Branch, tag or commit to build (default: v<version>; forks set their own branch here)
         required: false
 permissions:
   contents: read
@@ -39,6 +42,7 @@ jobs:
     outputs:
       builds: ${{ steps.read.outputs.builds }}
       runner: ${{ steps.runner.outputs.runner }}
+      ref: ${{ steps.read.outputs.ref }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,6 +54,7 @@ jobs:
           BODY: ${{ github.event.issue.body }}
           VERSION: ${{ inputs.version }}
           MODS: ${{ inputs.mods }}
+          REF: ${{ inputs.ref }}
         run: |
           python3 - <<'EOF'
           import json, os, pathlib, re, subprocess, sys
@@ -68,13 +73,16 @@ jobs:
           for version, mods in sets:
               version = version.strip().removeprefix("v")
               ids = sorted(set(m for m in re.split(r"[\s,]+", mods.lower()) if m))
-              if not re.fullmatch(r"\d+(\.\d+){1,3}", version):
+              if not re.fullmatch(r"\d+(\.\d+){1,3}(-[0-9A-Za-z.]+)?", version):
                   problems.append(f"`{version[:40]}` is not a Horizon version (0.1.4)")
                   continue
-              tag = subprocess.run(["git", "ls-remote", "--tags", os.environ["REPO_URL"], f"refs/tags/v{version}"],
-                                   capture_output=True, text=True).stdout.strip()
-              if not tag:
-                  problems.append(f"Horizon {version} has no release tag")
+              if os.environ["REF"].strip():
+                  tag = "ref"
+              else:
+                  tag = subprocess.run(["git", "ls-remote", "--tags", os.environ["REPO_URL"], f"refs/tags/v{version}"],
+                                       capture_output=True, text=True).stdout.strip()
+                  if not tag:
+                      problems.append(f"Horizon {version} has no release tag")
               unknown = [i for i in ids if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", i)
                          or not pathlib.Path(f"native-mods/{i}/mixins/{i}/horizon-mixin.toml").is_file()]
               if not ids:
@@ -86,6 +94,7 @@ jobs:
                                  "name": f"v{version}__" + "__".join(ids)})
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"builds={json.dumps(builds)}\n")
+              out.write(f"ref={os.environ['REF'].strip() or 'v' + os.environ['VERSION'].strip()}\n")
           if problems:
               pathlib.Path("problems.txt").write_text("\n".join(f"- {p}" for p in problems))
               sys.exit("; ".join(problems))
@@ -155,7 +164,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: v${{ matrix.build.version }}
+          ref: ${{ needs.request.outputs.ref }}
           path: source
       - uses: actions/setup-python@v5
         if: runner.environment == 'github-hosted'
@@ -198,6 +207,14 @@ jobs:
           bundles=()
           for id in $MODS; do bundles+=("tools/native-mods/$id/mixins/$id"); done
           bash tools/packaging/android/native_build.sh source out "${bundles[@]}"
+          BUILD_VERSION='${{ matrix.build.version }}' python3 - <<'EOF'
+          import json, os
+          with open("out/build.json") as f:
+              build = json.load(f)
+          build["version"] = os.environ["BUILD_VERSION"]
+          with open("out/build.json", "w") as f:
+              json.dump(build, f, indent=2)
+          EOF
           mv out/libhorizon_android.so "out/${BUILD_NAME}.so"
           mv out/build.json "out/${BUILD_NAME}.json"
       - uses: actions/upload-artifact@v4
