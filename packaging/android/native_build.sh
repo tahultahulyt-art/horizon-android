@@ -6,8 +6,10 @@
 #   native_build.sh SOURCE OUT BUNDLE...
 set -euo pipefail
 
-MIXINS_GIT=https://github.com/horizon-rust/horizon-mixins
-MIXINS_REV=1e758beab4f00b7ab82183f5b4a7ec4f42599a98
+# horizon-rust/horizon-mixins went private; GUNNA-at's mirror carries the pinned rev
+# (cargo fetches it by SHA, so the bytes are exactly upstream's).
+MIXINS_GIT=https://github.com/GUNNA-at/horizon-mixins
+MIXINS_REV=0d6b103c70633d8fd9443d8d0acd3aadaacedb06
 
 fail() { echo "native_build: $*" >&2; exit 1; }
 [ $# -ge 3 ] || fail "usage: native_build.sh SOURCE OUT BUNDLE..."

@@ -1,7 +1,7 @@
 {
   "game": "26.3",
   "id": "armor_hud",
-  "mixins": "1e758beab4f00b7ab82183f5b4a7ec4f42599a98",
+  "mixins": "0d6b103c70633d8fd9443d8d0acd3aadaacedb06",
   "schema": 1,
   "version": "1.0.0"
 }
