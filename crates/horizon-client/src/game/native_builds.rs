@@ -10,6 +10,7 @@ use super::Game;
 use horizon_client::{
     hud::HudBatch,
     horizon_releases::{self as releases, NativeBuild as Build},
+    mod_list::{Installed, NativePage},
     ui_theme::{Face, Ui, color},
 };
 use sha2::{Digest, Sha256};
@@ -37,7 +38,7 @@ const LIBRARY: &str = "libhorizon_android.so";
 const SHOWN: usize = 4;
 /// Options > Mods' row that opens the card, after the native mods' own rows: a native mod's page
 /// with one button. (Not in native_hooks.rs, which keeps no `cfg`.)
-const ID: &str = "horizon-native-builds";
+pub(super) const ID: &str = "horizon-native-builds";
 
 #[derive(Clone, PartialEq)]
 enum Stage {
@@ -632,10 +633,20 @@ impl Game<'_> {
     #[allow(dead_code)]
     pub(super) fn offer_compile(&mut self) {}
 
-    /// Disabled: eliminates the "Native mods -> Choose a build... / Try again" row and dialog.
-    #[allow(dead_code)]
+    /// The last row of Options > Mods: opens the card with this version's
+    /// builds (download one, it plays from the next start).
     pub(super) fn list_native_builds_row(&mut self) {
         self.settings.mods.installed.retain(|row| row.id != ID);
+        self.settings.mods.installed.push(Installed {
+            id: ID.to_owned(),
+            title: "Native mod builds".to_owned(),
+            description: "This version's game with native mods compiled in: tap to choose a build."
+                .to_owned(),
+            problem: None,
+            dev: false,
+            has_settings: false,
+            native: Some(NativePage::default()),
+        });
     }
 
     /// A button of the native mod page `i` of Options > Mods: true when it was the Native mods
@@ -737,7 +748,7 @@ impl Game<'_> {
     }
 
     pub(super) fn native_builds_shown(&self) -> bool {
-        false
+        self.native_builds.stage.is_some()
     }
 
     /// A card in the middle of the screen, the rest dimmed, as the update's.

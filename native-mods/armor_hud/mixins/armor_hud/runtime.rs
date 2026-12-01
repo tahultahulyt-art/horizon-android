@@ -33,11 +33,11 @@ const WARN_STEPS: [f32; 9] = [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0
 /// One nudge button's step, in GUI pixels.
 const NUDGE: f32 = 4.0;
 
-// The Premium look: dark translucent panel, slate frame, teal accent, amber
-// warning, muted red critical.
-const PANEL: u32 = 0xE010_151F;
-const PANEL_EDGE: u32 = 0xFF2A_3442;
-const ACCENT: u32 = 0xFF00_0000 | 0x36_D6B0;
+// The Premium look: dark translucent panel with a violet frame, lavender
+// numbers, amber warning, muted red critical.
+const PANEL: u32 = 0xE018_1426;
+const PANEL_EDGE: u32 = 0xFF3C_2E56;
+const ACCENT: u32 = 0xFF00_0000 | 0xCF_C2F0;
 const AMBER: u32 = 0xFF00_0000 | 0xE8_A33D;
 const MUTED_RED: u32 = 0xFF00_0000 | 0xC4_5C54;
 const FIELD: u32 = 0xFF00_0000;
@@ -266,11 +266,11 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             shown: true,
-            layout: Layout::Horizontal,
+            layout: Layout::Vertical,
             position: Position::BottomRight,
             offset: [0.0, 0.0],
             scale: 1.0,
-            text: Text::Percent,
+            text: Text::Remaining,
             background: Background::Panel,
             padding: 4.0,
             spacing: 4.0,
@@ -862,7 +862,8 @@ mod tests {
 
     #[test]
     fn horizontal_row_of_four() {
-        let p = panel(&Config::default(), &full_set(), &measure).unwrap();
+        let cfg = Config { layout: Layout::Horizontal, ..Config::default() };
+        let p = panel(&cfg, &full_set(), &measure).unwrap();
         assert_eq!(p.icons.len(), 4);
         // A row: every icon on the same y, left to right in slot order.
         let y = p.icons[0].1[1];
@@ -872,11 +873,11 @@ mod tests {
 
     #[test]
     fn percent_labels_and_warning_colours() {
-        let cfg = Config::default();
-        // 100%: the teal accent.
+        let cfg = Config { text: Text::Percent, ..Config::default() };
+        // 100%: the lavender accent.
         let (t, rgb) = label(&cfg, &piece(Slot::Head, 0, 363));
         assert_eq!(t, "100%");
-        assert_eq!(rgb, 0x36_D6B0);
+        assert_eq!(rgb, 0xCF_C2F0);
         // ~19% left: amber (under warn_below 25).
         let (t, rgb) = label(&cfg, &piece(Slot::Legs, 400, 495));
         assert_eq!(t, "19%");
@@ -892,7 +893,7 @@ mod tests {
 
     #[test]
     fn hide_full_hides_only_full_text() {
-        let cfg = Config { hide_full: true, ..Config::default() };
+        let cfg = Config { hide_full: true, text: Text::Percent, ..Config::default() };
         assert_eq!(label(&cfg, &piece(Slot::Head, 0, 363)).0, "");
         assert_eq!(label(&cfg, &piece(Slot::Chest, 100, 528)).0, "81%");
     }
@@ -943,10 +944,11 @@ mod tests {
     #[test]
     fn clicks_cycle_and_nudge() {
         let mut cfg = Config::default();
+        let start = cfg.layout;
         assert_eq!(cfg.click(1), Click::Changed);
-        assert_eq!(cfg.layout, Layout::Vertical);
+        assert_ne!(cfg.layout, start);
         assert_eq!(cfg.click(1), Click::Changed);
-        assert_eq!(cfg.layout, Layout::Horizontal);
+        assert_eq!(cfg.layout, start);
         cfg.click(7);
         assert_eq!(cfg.offset[0], NUDGE);
         cfg.click(6);

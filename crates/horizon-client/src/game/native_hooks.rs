@@ -2717,12 +2717,23 @@ impl Game<'_> {
     /// their labels when it is yours. Asked again each time the page opens
     /// and after each click.
     pub(super) fn native_settings(&mut self, mod_id: &str, buttons: &mut Vec<String>) {
+        #[cfg(target_os = "android")]
+        if mod_id == super::native_builds::ID {
+            buttons.push("Choose a build...".to_owned());
+            return;
+        }
         super::android_bundled::native_settings(self, mod_id, buttons);
         mod_api::dispatch_settings(self, mod_api::mods(), mod_id, buttons);
     }
 
     /// Button `button` of mod `mod_id`'s settings page was clicked.
     pub(super) fn native_settings_click(&mut self, mod_id: &str, button: usize) {
+        #[cfg(target_os = "android")]
+        if mod_id == super::native_builds::ID {
+            let _ = button;
+            self.open_native_builds();
+            return;
+        }
         super::android_bundled::native_settings_click(self, mod_id, button);
         mod_api::dispatch_settings_click(self, mod_api::mods(), mod_id, button);
     }
@@ -11179,6 +11190,11 @@ impl Game<'_> {
         let Some(id) = self.settings.mods.installed.get(i).map(|m| m.id.clone()) else {
             return;
         };
+        #[cfg(target_os = "android")]
+        if id == super::native_builds::ID {
+            self.open_native_builds();
+            return;
+        }
         let mut buttons = Vec::new();
         self.native_settings(&id, &mut buttons);
         let row = self.settings.mods.installed.get_mut(i);
