@@ -58,6 +58,7 @@ mod android_bundled;
 #[cfg(target_os = "android")]
 mod android_input;
 mod armor_stands;
+mod armor_hud;
 mod atlas_slots;
 mod banners;
 mod beacon;

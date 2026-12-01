@@ -2050,6 +2050,11 @@ pub(super) fn native_hud(
 
         // 6. Armor Status / Held Item Info
         if m.features.contains("armor_status") {
+            // The built-in icon HUD (game::armor_hud) covers this: when it is
+            // on, skip the text line so the two do not draw twice.
+            if game.native_on(crate::game::armor_hud::ID) {
+                continue;
+            }
             let corner = setting_corner(game, &m.id, Corner::BottomRight);
             if !game.native_corner_shown(corner) {
                 continue;
